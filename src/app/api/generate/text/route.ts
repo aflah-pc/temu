@@ -1,0 +1,94 @@
+import crypto from "crypto";
+import { NextRequest, NextResponse } from "next/server";
+import { getActiveProvider } from "@/lib/providers";
+import { checkRateLimit } from "@/lib/rate-limit";
+import { createJob, resolveUserId } from "@/lib/store";
+import type { VideoJob } from "@/lib/types";
+import { textGenerationSchema } from "@/lib/validation";
+
+export async function POST(request: NextRequest) {
+  const rate = checkRateLimit(request, "generate-text");
+  if (!rate.allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded. Please wait a moment and try again." },
+      {
+        status: 429,
+        headers: {
+          "X-RateLimit-Limit": String(rate.limit),
+          "X-RateLimit-Remaining": "0",
+          "X-RateLimit-Reset": String(rate.resetAt),
+        },
+      }
+    );
+  }
+
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON request body." },
+      { status: 400 }
+    );
+  }
+
+  const parsed = textGenerationSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return NextResponse.json(
+      {
+        error: "Validation failed.",
+        details: parsed.error.flatten().fieldErrors,
+      },
+      { status: 400 }
+    );
+  }
+
+  const provider = getActiveProvider();
+  const jobId = `job_${crypto.randomBytes(8).toString("hex")}`;
+  const now = new Date().toISOString();
+  const userId = resolveUserId(request.headers.get("x-user-id"));
+
+  try {
+    const submission = await provider.startTextToVideo(jobId, parsed.data);
+
+    const job: VideoJob = {
+      id: jobId,
+      userId,
+      type: "text-to-video",
+      status: submission.initialStatus,
+      progress: 8,
+      stageLabel: submission.stageLabel,
+      prompt: parsed.data.prompt,
+      negativePrompt: parsed.data.negativePrompt,
+      aspectRatio: parsed.data.aspectRatio,
+      duration: parsed.data.duration,
+      provider: provider.mode,
+      providerModel: submission.modelName,
+      isDemo: submission.isDemo,
+      demoNotice: submission.demoNotice,
+      downloadUrl: `/api/videos/${jobId}/download`,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    await createJob(job);
+
+    return NextResponse.json(
+      { job },
+      {
+        status: 202,
+        headers: {
+          "X-RateLimit-Limit": String(rate.limit),
+          "X-RateLimit-Remaining": String(rate.remaining),
+        },
+      }
+    );
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to start video generation.";
+    return NextResponse.json(
+      { error: message, activeProvider: provider.mode },
+      { status: 503 }
+    );
+  }
+}

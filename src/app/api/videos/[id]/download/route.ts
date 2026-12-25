@@ -1,0 +1,68 @@
+import fs from "fs/promises";
+import path from "path";
+import { NextRequest, NextResponse } from "next/server";
+import { getJobById } from "@/lib/store";
+import { isValidJobId } from "@/lib/validation";
+
+export async function GET(
+  _request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  if (!isValidJobId(id)) {
+    return NextResponse.json({ error: "Invalid job ID." }, { status: 400 });
+  }
+
+  const job = await getJobById(id);
+  if (!job) {
+    return NextResponse.json({ error: "Job not found." }, { status: 404 });
+  }
+
+  if (job.status !== "completed" || !job.videoUrl) {
+    return NextResponse.json(
+      { error: "Video is not ready for download yet." },
+      { status: 409 }
+    );
+  }
+
+  const safeSlug = job.id.replace(/[^a-zA-Z0-9_-]/g, "");
+  const downloadFilename = `${job.isDemo ? "frameforge-demo" : "frameforge"}-${safeSlug}.mp4`;
+
+  // Local bundled MP4 inside /public/demo-videos/
+  if (job.videoUrl.startsWith("/demo-videos/")) {
+    const publicRoot = path.resolve(process.cwd(), "public", "demo-videos");
+    const targetPath = path.resolve(
+      process.cwd(),
+      "public",
+      job.videoUrl.replace(/^\/+/, "")
+    );
+    if (!targetPath.startsWith(publicRoot)) {
+      return NextResponse.json({ error: "Forbidden path." }, { status: 403 });
+    }
+
+    try {
+      const fileBuffer = await fs.readFile(targetPath);
+      return new NextResponse(fileBuffer, {
+        status: 200,
+        headers: {
+          "Content-Type": "video/mp4",
+          "Content-Length": String(fileBuffer.byteLength),
+          "Content-Disposition": `attachment; filename="${downloadFilename}"`,
+          "Cache-Control": "private, max-age=3600",
+        },
+      });
+    } catch {
+      return NextResponse.json(
+        { error: "Demo video file could not be read." },
+        { status: 404 }
+      );
+    }
+  }
+
+  // External provider URL: safely redirect
+  if (job.videoUrl.startsWith("https://") || job.videoUrl.startsWith("http://")) {
+    return NextResponse.redirect(job.videoUrl, { status: 302 });
+  }
+
+  return NextResponse.json({ error: "Unsupported video source." }, { status: 400 });
+}
