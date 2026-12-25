@@ -3,11 +3,13 @@ import type { ProviderHealth, ProviderMode } from "../types";
 import type { VideoProvider } from "./base";
 import { DemoVideoProvider } from "./demo";
 import { HostedVideoProvider } from "./hosted";
+import { HuggingFaceVideoProvider } from "./huggingface";
 import { LocalVideoProvider } from "./local";
 
 const registry: Record<ProviderMode, VideoProvider> = {
   demo: new DemoVideoProvider(),
   local: new LocalVideoProvider(),
+  huggingface: new HuggingFaceVideoProvider(),
   hosted: new HostedVideoProvider(),
 };
 
@@ -26,6 +28,7 @@ export function getProviderByMode(mode: ProviderMode): VideoProvider {
 
 export async function getAllProviderHealth(): Promise<ProviderHealth[]> {
   return Promise.all([
+    registry.huggingface.healthCheck(),
     registry.demo.healthCheck(),
     registry.local.healthCheck(),
     registry.hosted.healthCheck(),

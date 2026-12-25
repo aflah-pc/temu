@@ -1,4 +1,4 @@
-export type ProviderMode = "demo" | "local" | "hosted";
+export type ProviderMode = "demo" | "local" | "huggingface" | "hosted";
 
 export type GenerationType = "text-to-video" | "image-to-video";
 

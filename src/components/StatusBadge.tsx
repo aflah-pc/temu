@@ -35,6 +35,19 @@ export function ProviderBadge({
     );
   }
 
+  if (mode === "huggingface") {
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-full border border-indigo-400/40 bg-indigo-500/15 font-medium text-indigo-200 ${
+          compact ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-1 text-[11px]"
+        }`}
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-indigo-400" />
+        {compact ? "AI" : "HF · Real AI Video"}
+      </span>
+    );
+  }
+
   return (
     <span
       className={`inline-flex items-center gap-1.5 rounded-full border border-amber-500/35 bg-amber-500/15 font-medium text-amber-200 ${

@@ -75,6 +75,21 @@ export async function GET(
     }
   }
 
+  // Inline MP4 data URL (from real cloud AI provider on read-only serverless)
+  if (resolvedVideoUrl.startsWith("data:video/mp4;base64,")) {
+    const base64Part = resolvedVideoUrl.slice("data:video/mp4;base64,".length);
+    const fileBuffer = Buffer.from(base64Part, "base64");
+    return new NextResponse(fileBuffer, {
+      status: 200,
+      headers: {
+        "Content-Type": "video/mp4",
+        "Content-Length": String(fileBuffer.byteLength),
+        "Content-Disposition": `attachment; filename="${downloadFilename}"`,
+        "Cache-Control": "private, max-age=3600",
+      },
+    });
+  }
+
   // External provider URL: safely redirect
   if (
     resolvedVideoUrl.startsWith("https://") ||

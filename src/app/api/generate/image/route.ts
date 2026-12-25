@@ -135,7 +135,7 @@ export async function POST(request: NextRequest) {
       sourceImagePath: savedPath,
     });
 
-    const job: VideoJob = {
+    const tempJob: VideoJob = {
       id: jobId,
       userId,
       type: "image-to-video",
@@ -157,12 +157,30 @@ export async function POST(request: NextRequest) {
       updatedAt: now,
     };
 
+    const immediateUpdate =
+      provider.mode === "huggingface"
+        ? await provider.getJobUpdate(tempJob)
+        : null;
+
+    const job: VideoJob =
+      immediateUpdate && immediateUpdate.status === "completed"
+        ? {
+            ...tempJob,
+            status: immediateUpdate.status,
+            progress: immediateUpdate.progress,
+            stageLabel: immediateUpdate.stageLabel,
+            videoUrl: immediateUpdate.videoUrl,
+            fileSizeBytes: immediateUpdate.fileSizeBytes,
+            completedAt: immediateUpdate.completedAt,
+          }
+        : tempJob;
+
     await createJob(job);
 
     return NextResponse.json(
       { job, credits: creditCheck.account },
       {
-        status: 202,
+        status: job.status === "completed" ? 200 : 202,
         headers: {
           "X-RateLimit-Limit": String(rate.limit),
           "X-RateLimit-Remaining": String(rate.remaining),

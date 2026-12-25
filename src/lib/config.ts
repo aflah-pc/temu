@@ -1,11 +1,16 @@
 import path from "path";
 import type { ProviderMode } from "./types";
 
-const RAW_PROVIDER = (process.env.VIDEO_PROVIDER ?? "demo").trim().toLowerCase();
+const RAW_PROVIDER = (process.env.VIDEO_PROVIDER ?? "").trim().toLowerCase();
+const HF_TOKEN = (process.env.HF_TOKEN ?? "").trim();
 
 function parseProviderMode(value: string): ProviderMode {
+  if (value === "huggingface" || value === "hf") return "huggingface";
   if (value === "local") return "local";
   if (value === "hosted") return "hosted";
+  if (value === "demo") return "demo";
+  // If user explicitly adds HF_TOKEN in Vercel without setting VIDEO_PROVIDER, use real HF AI!
+  if (HF_TOKEN) return "huggingface";
   return "demo";
 }
 
@@ -14,13 +19,23 @@ function parseProviderMode(value: string): ProviderMode {
  * NEVER import this module inside Client Components.
  */
 export const SERVER_CONFIG = {
-  /** Explicitly selected provider. Defaults strictly to "demo" (zero-cost). */
+  /** Explicitly selected provider. Defaults strictly to "demo" unless HF_TOKEN or VIDEO_PROVIDER is set. */
   providerMode: parseProviderMode(RAW_PROVIDER),
 
   /** Hard safety guard: never silently fall back to a hosted/paid provider. */
   strictNoPaidFallback: true as const,
 
-  /** Optional remote/cloud open-source inference endpoint (e.g. ComfyUI/Diffusers/HF Space). */
+  /** Real AI Video via Hugging Face Inference Providers (server-side HF_TOKEN only) */
+  hfToken: HF_TOKEN,
+  hfTextVideoModel: (
+    process.env.HF_TEXT_VIDEO_MODEL ?? "Wan-AI/Wan2.1-T2V-14B"
+  ).trim(),
+  hfImageVideoModel: (
+    process.env.HF_IMAGE_VIDEO_MODEL ?? "Lightricks/LTX-Video"
+  ).trim(),
+  hfInferenceProvider: (process.env.HF_PROVIDER ?? "auto").trim(),
+
+  /** Optional remote/cloud open-source inference endpoint (e.g. Google Colab/ComfyUI/Diffusers). */
   localEndpoint: (process.env.LOCAL_AI_ENDPOINT ?? "").trim(),
   localModelName: (
     process.env.LOCAL_AI_MODEL ?? "CogVideoX / Open-Source Remote Engine"
