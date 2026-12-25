@@ -91,25 +91,54 @@ function jobToRow(job: VideoJob): JobRow {
   };
 }
 
-// Ephemeral in-memory fallback if filesystem is read-only (e.g., serverless lambda)
-const memoryFallback = new Map<string, VideoJob>();
+import os from "os";
 
-async function ensureDataDir(): Promise<boolean> {
-  try {
-    await fs.mkdir(SERVER_CONFIG.uploadsDir, { recursive: true });
-    return true;
-  } catch {
-    return false;
+// Persist in globalThis across Next.js dev HMR & warm serverless invocations
+const globalStore = globalThis as typeof globalThis & {
+  __frameforgeJobs?: Map<string, VideoJob>;
+  __frameforgeDataDir?: string;
+};
+
+const memoryFallback: Map<string, VideoJob> =
+  globalStore.__frameforgeJobs ?? new Map<string, VideoJob>();
+globalStore.__frameforgeJobs = memoryFallback;
+
+async function getWritablePaths(): Promise<{
+  uploadsDir: string;
+  jobsFile: string;
+} | null> {
+  const candidates = [
+    globalStore.__frameforgeDataDir,
+    SERVER_CONFIG.dataDir,
+    path.join(os.tmpdir(), "frameforge-data"),
+  ].filter((v): v is string => Boolean(v));
+
+  for (const dir of candidates) {
+    try {
+      const uploadsDir = path.join(dir, "uploads");
+      await fs.mkdir(uploadsDir, { recursive: true });
+      const testFile = path.join(dir, ".write-test");
+      await fs.writeFile(testFile, "ok", "utf8");
+      await fs.unlink(testFile).catch(() => {});
+      globalStore.__frameforgeDataDir = dir;
+      return { uploadsDir, jobsFile: path.join(dir, "jobs.json") };
+    } catch {
+      continue;
+    }
   }
+  return null;
 }
 
 async function readLocalJobs(): Promise<VideoJob[]> {
   try {
-    await ensureDataDir();
-    const raw = await fs.readFile(SERVER_CONFIG.jobsFile, "utf8");
+    const paths = await getWritablePaths();
+    if (!paths) return Array.from(memoryFallback.values());
+    const raw = await fs.readFile(/*turbopackIgnore: true*/ paths.jobsFile, "utf8");
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return Array.from(memoryFallback.values());
-    return parsed as VideoJob[];
+    const list = parsed as VideoJob[];
+    for (const j of list) memoryFallback.set(j.id, j);
+    return list;
   } catch {
     return Array.from(memoryFallback.values());
   }
@@ -120,14 +149,14 @@ async function writeLocalJobs(jobs: VideoJob[]): Promise<void> {
   for (const job of jobs) {
     memoryFallback.set(job.id, job);
   }
-  const canWrite = await ensureDataDir();
-  if (!canWrite) return;
+  const paths = await getWritablePaths();
+  if (!paths) return;
   try {
-    const tmpFile = `${SERVER_CONFIG.jobsFile}.${Date.now()}.tmp`;
+    const tmpFile = `${paths.jobsFile}.${Date.now()}.tmp`;
     await fs.writeFile(tmpFile, JSON.stringify(jobs, null, 2), "utf8");
-    await fs.rename(tmpFile, SERVER_CONFIG.jobsFile);
+    await fs.rename(tmpFile, paths.jobsFile);
   } catch {
-    // Keep memoryFallback updated on read-only serverless environments
+    // Keep memoryFallback updated on strictly read-only environments
   }
 }
 

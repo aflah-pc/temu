@@ -40,16 +40,40 @@ export default function ImageToVideoPage() {
 
   useEffect(() => {
     if (!activeJob || !isRunning) return;
+    let consecutiveErrors = 0;
+
+    const params = new URLSearchParams({
+      createdAt: activeJob.createdAt,
+      prompt: activeJob.prompt,
+      type: activeJob.type,
+      aspectRatio: activeJob.aspectRatio,
+      duration: String(activeJob.duration),
+    });
+
     const interval = setInterval(async () => {
       try {
-        const res = await fetch(`/api/jobs/${activeJob.id}`, {
+        const res = await fetch(`/api/jobs/${activeJob.id}?${params.toString()}`, {
           cache: "no-store",
         });
-        if (!res.ok) return;
+        if (!res.ok) {
+          consecutiveErrors += 1;
+          if (consecutiveErrors >= 3) {
+            const payload = (await res.json().catch(() => ({}))) as { error?: string };
+            setError(payload.error ?? "Unable to check job status. Please try again.");
+            setActiveJob(null);
+            clearInterval(interval);
+          }
+          return;
+        }
+        consecutiveErrors = 0;
         const data = (await res.json()) as { job: VideoJob };
         setActiveJob(data.job);
       } catch {
-        // Ignore transient mobile disconnects
+        consecutiveErrors += 1;
+        if (consecutiveErrors >= 4) {
+          setError("Lost connection while checking video status. Please retry.");
+          clearInterval(interval);
+        }
       }
     }, 1000);
     return () => clearInterval(interval);

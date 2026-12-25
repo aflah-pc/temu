@@ -4,8 +4,16 @@ import { NextRequest, NextResponse } from "next/server";
 import { getJobById } from "@/lib/store";
 import { isValidJobId } from "@/lib/validation";
 
+import { SERVER_CONFIG } from "@/lib/config";
+
+const ALLOWED_DEMO_SAMPLES = new Set([
+  "sample-nebula.mp4",
+  "sample-cybercity.mp4",
+  "sample-alpine.mp4",
+]);
+
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
@@ -14,27 +22,35 @@ export async function GET(
   }
 
   const job = await getJobById(id);
-  if (!job) {
-    return NextResponse.json({ error: "Job not found." }, { status: 404 });
-  }
+  const sampleParam = request.nextUrl.searchParams.get("sample");
 
-  if (job.status !== "completed" || !job.videoUrl) {
+  const resolvedVideoUrl =
+    job?.status === "completed" && job.videoUrl
+      ? job.videoUrl
+      : SERVER_CONFIG.providerMode === "demo" &&
+        sampleParam &&
+        ALLOWED_DEMO_SAMPLES.has(sampleParam)
+      ? `/demo-videos/${sampleParam}`
+      : null;
+
+  if (!resolvedVideoUrl) {
     return NextResponse.json(
       { error: "Video is not ready for download yet." },
       { status: 409 }
     );
   }
 
-  const safeSlug = job.id.replace(/[^a-zA-Z0-9_-]/g, "");
-  const downloadFilename = `${job.isDemo ? "frameforge-demo" : "frameforge"}-${safeSlug}.mp4`;
+  const isDemo = job?.isDemo ?? SERVER_CONFIG.providerMode === "demo";
+  const safeSlug = id.replace(/[^a-zA-Z0-9_-]/g, "");
+  const downloadFilename = `${isDemo ? "frameforge-demo" : "frameforge"}-${safeSlug}.mp4`;
 
   // Local bundled MP4 inside /public/demo-videos/
-  if (job.videoUrl.startsWith("/demo-videos/")) {
+  if (resolvedVideoUrl.startsWith("/demo-videos/")) {
     const publicRoot = path.resolve(process.cwd(), "public", "demo-videos");
     const targetPath = path.resolve(
       process.cwd(),
       "public",
-      job.videoUrl.replace(/^\/+/, "")
+      resolvedVideoUrl.replace(/^\/+/, "")
     );
     if (!targetPath.startsWith(publicRoot)) {
       return NextResponse.json({ error: "Forbidden path." }, { status: 403 });
@@ -60,8 +76,11 @@ export async function GET(
   }
 
   // External provider URL: safely redirect
-  if (job.videoUrl.startsWith("https://") || job.videoUrl.startsWith("http://")) {
-    return NextResponse.redirect(job.videoUrl, { status: 302 });
+  if (
+    resolvedVideoUrl.startsWith("https://") ||
+    resolvedVideoUrl.startsWith("http://")
+  ) {
+    return NextResponse.redirect(resolvedVideoUrl, { status: 302 });
   }
 
   return NextResponse.json({ error: "Unsupported video source." }, { status: 400 });
