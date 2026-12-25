@@ -114,6 +114,19 @@ export async function POST(request: NextRequest) {
   const now = new Date().toISOString();
   const userId = resolveUserId(request.headers.get("x-user-id"));
 
+  const { consumeCreditsForJob, refundCreditsForJob } = await import("@/lib/billing");
+  const creditCheck = await consumeCreditsForJob(userId, jobId);
+  if (!creditCheck.ok) {
+    await fs.unlink(savedPath).catch(() => {});
+    return NextResponse.json(
+      {
+        error: creditCheck.error ?? "Insufficient credits.",
+        balance: creditCheck.account.balance,
+      },
+      { status: 402 }
+    );
+  }
+
   try {
     const submission = await provider.startImageToVideo(jobId, {
       ...parsed.data,
@@ -147,7 +160,7 @@ export async function POST(request: NextRequest) {
     await createJob(job);
 
     return NextResponse.json(
-      { job },
+      { job, credits: creditCheck.account },
       {
         status: 202,
         headers: {
@@ -157,6 +170,7 @@ export async function POST(request: NextRequest) {
       }
     );
   } catch (err) {
+    await refundCreditsForJob(userId, jobId, creditCheck.charged);
     await fs.unlink(savedPath).catch(() => {});
     const message =
       err instanceof Error ? err.message : "Failed to start image-to-video job.";

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Clapperboard,
+  CreditCard,
   Film,
   History,
   Home,
@@ -21,6 +22,7 @@ const NAV_ITEMS = [
   { href: "/text-to-video", label: "Text to Video", mobileLabel: "Text", icon: Sparkles },
   { href: "/image-to-video", label: "Image to Video", mobileLabel: "Image", icon: ImageIcon },
   { href: "/dashboard", label: "Dashboard", mobileLabel: "Gallery", icon: LayoutGrid },
+  { href: "/billing", label: "Billing & Credits", mobileLabel: "Billing", icon: CreditCard },
   { href: "/history", label: "History", mobileLabel: "History", icon: History },
   { href: "/settings", label: "Settings", mobileLabel: "Settings", icon: Settings },
 ] as const;
@@ -150,7 +152,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Bottom Navigation Bar (Thumb-friendly for Android phones) */}
       <nav
-        className="lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-6 border-t border-white/10 bg-[#0c0c0f]/95 backdrop-blur-md px-1 pb-[env(safe-area-inset-bottom)]"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 grid grid-cols-7 border-t border-white/10 bg-[#0c0c0f]/95 backdrop-blur-md px-0.5 pb-[env(safe-area-inset-bottom)]"
         aria-label="Mobile navigation"
       >
         {NAV_ITEMS.map(({ href, mobileLabel, icon: Icon }) => {

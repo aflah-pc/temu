@@ -51,3 +51,40 @@ create policy "Users can update their own jobs"
 create policy "Users can delete their own jobs"
   on public.video_jobs for delete
   using (auth.uid()::text = user_id);
+
+-- =====================================================================
+-- Billing, Credits & Unlimited Plan Tables
+-- =====================================================================
+
+create table if not exists public.credit_accounts (
+  user_id text primary key,
+  plan_id text not null default 'free' check (plan_id in ('free', 'pro', 'unlimited')),
+  balance integer not null default 25 check (balance >= 0),
+  is_unlimited boolean not null default false,
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.credit_transactions (
+  id text primary key,
+  user_id text not null,
+  type text not null check (type in ('grant', 'spend', 'refund', 'plan_upgrade')),
+  amount integer not null,
+  description text not null,
+  mode text not null default 'sandbox' check (mode in ('sandbox', 'razorpay', 'stripe')),
+  reference_id text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_credit_tx_user_created
+  on public.credit_transactions (user_id, created_at desc);
+
+alter table public.credit_accounts enable row level security;
+alter table public.credit_transactions enable row level security;
+
+create policy "Users can view their own credit account"
+  on public.credit_accounts for select
+  using (auth.uid()::text = user_id);
+
+create policy "Users can view their own credit transactions"
+  on public.credit_transactions for select
+  using (auth.uid()::text = user_id);
